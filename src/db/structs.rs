@@ -1,6 +1,7 @@
 use bellscoin::{consensus, OutPoint, Txid};
 
 use super::*;
+use crate::tokens::TICK_STORAGE_LEN;
 use inscriptions::structs::Part;
 
 #[derive(Clone, Eq, PartialEq, Hash, PartialOrd, Ord, Debug, Serialize, Deserialize)]
@@ -325,15 +326,16 @@ impl rocksdb_wrapper::Pebble for TokenId {
     type Inner = Self;
 
     fn get_bytes<'a>(v: &'a Self::Inner) -> Cow<'a, [u8]> {
-        let mut result = Vec::with_capacity(4 + 8);
+        // TICK_STORAGE_LEN is 8 for WJK-20 (was 4 in the BEL/DRC/PRC origin).
+        let mut result = Vec::with_capacity(TICK_STORAGE_LEN + 8);
         result.extend(v.token.0);
         result.extend(v.id.to_be_bytes());
         Cow::Owned(result)
     }
 
     fn from_bytes(v: Cow<[u8]>) -> anyhow::Result<Self::Inner> {
-        let token = OriginalTokenTick(v[..4].try_into().anyhow()?);
-        let id = u64::from_be_bytes(v[4..].try_into().anyhow()?);
+        let token = OriginalTokenTick(v[..TICK_STORAGE_LEN].try_into().anyhow()?);
+        let id = u64::from_be_bytes(v[TICK_STORAGE_LEN..].try_into().anyhow()?);
         Ok(Self { token, id })
     }
 }

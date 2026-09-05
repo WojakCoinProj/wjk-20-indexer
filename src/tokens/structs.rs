@@ -128,7 +128,11 @@ impl std::fmt::Debug for OriginalTokenTickRest {
 
 impl AsRef<[u8]> for OriginalTokenTickRest {
     fn as_ref(&self) -> &[u8] {
-        &self.0
+        // Trim trailing NUL padding: the fixed 8-byte storage array would
+        // otherwise leak zero bytes into tick-key lookups (e.g. "wojak\0\0"
+        // vs the trimmed "wojak" keys in token_to_meta), making every
+        // tick-based lookup miss.
+        trim_tick_bytes(&self.0)
     }
 }
 
