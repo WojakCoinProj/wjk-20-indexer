@@ -29,9 +29,9 @@ pub trait BlockchainRead: Read {
     /// Reads a block as specified here: https://en.bitcoin.it/wiki/Protocol_specification#block
     fn read_block(&mut self, size: u32, coin: CoinType) -> Result<Block> {
         let header = self.read_block_header()?;
-        // Parse AuxPow data if present
-
-        let aux_pow_extension = if header.version & (1 << 8) != 0 {
+        // Parse AuxPow data if present. Only on coins that support merged mining:
+        // on Wojakcoin version bit 8 is an ordinary bit and no payload follows.
+        let aux_pow_extension = if coin.auxpow && header.version & (1 << 8) != 0 {
             Some(self.read_aux_pow_extension(coin)?)
         } else {
             None
@@ -214,5 +214,47 @@ impl<R: Seek> Seek for XorReader<R> {
     fn seek(&mut self, pos: io::SeekFrom) -> io::Result<u64> {
         self.absolute_pos = self.reader.seek(pos)?;
         Ok(self.absolute_pos)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::blockchain::coins::{Dogecoin, Wojakcoin};
+
+    // Wojakcoin mainnet block 236,697: header version 0x25380100 has bit 8 set but
+    // the block is a plain header + one coinbase tx (no AuxPoW; wojakcoind has no
+    // merged mining). Parsing it as AuxPoW used to fail with "failed to fill whole buffer".
+    const WJK_BLOCK_236697: &str = "0001382579e187b06a96c325383b3133baabf0c3495f42f617209f735c0000000000000087e1c58dffdb64629b1e76da112a4dda058669090d2fa5dfb3221a4e2014c188ba00f16add3c62190fb3de1f0102000000010000000000000000000000000000000000000000000000000000000000000000ffffffff1903999c03e9050ff5dd0400002f536f6c6f70726f6a6563742fffffffff03008d380c010000001976a9141cdbee430144d3a3a7c5fa77bdb4447139c6e8f788ac0084d7170000000017a9146a3856b1a911fc28344dc06626581da70f49f36f8700e1f5050000000017a9144cc738a67c2c46ae95639de9c3f715a65c88aae68700000000";
+    const WJK_BLOCK_236696: &str = "00e0dd20900f12e4fdbcf5d559ea64ce3d3bb909b84b380763f4412a3b00000000000000d4ad304c08181fd06e87d182d2ed8379ee9deb52f3b68339eee9f40f41e2229a3a00f16a593a61193383269f0101000000010000000000000000000000000000000000000000000000000000000000000000ffffffff5603989c03043a00f16a0afabe6d6d854504bc21a5138c6696c68231fb816806b012c020db6b2a32bcf0f653d8808500010000000000002400000d6f3a0001a3d89301132f4d696e696e672d44757463682f2d534f4c4f0000000003008d380c010000001976a9140cfd5d92ac895d808ecfc6585e4453c502c80da488ac0084d7170000000017a9146a3856b1a911fc28344dc06626581da70f49f36f8700e1f5050000000017a9144cc738a67c2c46ae95639de9c3f715a65c88aae68700000000";
+
+    fn parse(hex_block: &str, coin: CoinType) -> Result<Block> {
+        let bytes = hex::decode(hex_block).unwrap();
+        let len = bytes.len();
+        let mut cur = std::io::Cursor::new(bytes);
+        let block = cur.read_block(0, coin)?;
+        assert_eq!(cur.position() as usize, len, "block must be consumed exactly");
+        Ok(block)
+    }
+
+    #[test]
+    fn wojakcoin_block_with_version_bit_8_parses_without_auxpow() {
+        let block = parse(WJK_BLOCK_236697, CoinType::from(Wojakcoin)).unwrap();
+        assert_eq!(block.header.value.version, 0x25380100);
+        assert!(block.aux_pow_extension.is_none());
+        assert_eq!(block.tx_count.value, 1);
+    }
+
+    #[test]
+    fn wojakcoin_block_without_version_bit_8_parses() {
+        let block = parse(WJK_BLOCK_236696, CoinType::from(Wojakcoin)).unwrap();
+        assert_eq!(block.header.value.version & (1 << 8), 0);
+        assert!(block.aux_pow_extension.is_none());
+    }
+
+    #[test]
+    fn auxpow_coins_still_look_for_auxpow_on_version_bit_8() {
+        // The same bytes on an AuxPoW chain are (correctly) not a valid AuxPoW block.
+        assert!(parse(WJK_BLOCK_236697, CoinType::from(Dogecoin)).is_err());
     }
 }
