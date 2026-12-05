@@ -127,9 +127,19 @@ fn main() {
 
     let event_sender_result = event_sender.join().unwrap();
 
+    let failed = main_result.is_err() || event_sender_result.is_err();
     main_result.track().ok();
     event_sender_result.track().ok();
+
+    // The indexer is a long-running daemon: stopping for any reason other than
+    // SIGTERM/SIGINT (a panicked worker thread, an RPC failure, an indexing error)
+    // is a failure. Exit non-zero so `Restart=on-failure` supervisors restart it.
+    if failed || !SHUTDOWN_REQUESTED.load(std::sync::atomic::Ordering::SeqCst) {
+        std::process::exit(1);
+    }
 }
+
+static SHUTDOWN_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn shutdown_handler(token: dutils::wait_token::WaitToken) {
     let _: std::thread::JoinHandle<Result<(), std::io::Error>> = std::thread::spawn(move || {
@@ -138,6 +148,7 @@ fn shutdown_handler(token: dutils::wait_token::WaitToken) {
         })?;
 
         for _ in &mut signals {
+            SHUTDOWN_REQUESTED.store(true, std::sync::atomic::Ordering::SeqCst);
             token.cancel();
         }
 

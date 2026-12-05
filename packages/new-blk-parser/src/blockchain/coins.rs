@@ -13,6 +13,10 @@ pub trait Coin {
     const NAME: &'static str;
     /// Configuration for address generation
     const CONFIG: EncoderConfig;
+    /// Whether blocks may carry an AuxPoW (merged mining) payload, signalled by
+    /// header version bit 8. Chains without merged mining must set this to `false`:
+    /// on them bit 8 is an ordinary version bit and no payload follows the header.
+    const AUXPOW: bool = true;
 }
 
 pub struct Bitcoin;
@@ -125,6 +129,8 @@ impl Coin for Wojakcoin {
         script_address: 5,
         bech32: "wjk",
     };
+    // wojakcoind has no merged mining; see `Coin::AUXPOW`.
+    const AUXPOW: bool = false;
 }
 
 pub struct WojakcoinTestnet;
@@ -135,6 +141,8 @@ impl Coin for WojakcoinTestnet {
         script_address: 196,
         bech32: "twjk",
     };
+    // wojakcoind has no merged mining; see `Coin::AUXPOW`.
+    const AUXPOW: bool = false;
 }
 
 #[derive(Clone, Copy)]
@@ -144,6 +152,7 @@ pub struct CoinType {
     pub pubkey_address: u8,
     pub script_address: u8,
     pub bech32: &'static str,
+    pub auxpow: bool,
 }
 
 impl Default for CoinType {
@@ -161,6 +170,7 @@ impl<T: Coin> From<T> for CoinType {
             bech32: config.bech32,
             pubkey_address: config.pubkey_address,
             script_address: config.script_address,
+            auxpow: T::AUXPOW,
         }
     }
 }
